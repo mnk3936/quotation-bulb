@@ -15,7 +15,6 @@ import type { User } from 'firebase/auth';
 import { db, handleFirestoreError, OperationType } from '../firebase';
 import {
   FIELD_LIMITS,
-  FIXTURE_CATEGORIES,
   MAX_IMAGE_DATA_URL_LENGTH,
   MAX_QUOTE_ITEMS,
   type FixtureCategory,
@@ -41,9 +40,7 @@ function clampImageUrl(val: string | undefined | null): string {
 }
 
 function safeCategory(val: string): FixtureCategory {
-  return FIXTURE_CATEGORIES.includes(val as FixtureCategory)
-    ? (val as FixtureCategory)
-    : 'Pendant';
+  return clampText(val, FIELD_LIMITS.category) || 'Pendant';
 }
 
 function safeGstMode(val: string): GstMode {
@@ -59,8 +56,8 @@ function safeQuoteStatus(val: string): QuoteStatus {
 export function createDefaultStudioProfile(user: User): Omit<StudioProfile, 'createdAt' | 'updatedAt'> {
   return {
     uid: user.uid,
-    studioName: user.displayName ? `${user.displayName}'s Lighting Studio` : 'Lumina Atelier',
-    tagline: 'Architectural Luminaires & Bespoke Lighting Design',
+    studioName: user.displayName ? `${user.displayName}'s Lighting Store` : 'Lumina Studio',
+    tagline: 'Custom Lighting & Design',
     gstin: '',
     address: '',
     phone: '',
@@ -69,7 +66,7 @@ export function createDefaultStudioProfile(user: User): Omit<StudioProfile, 'cre
     defaultGstPercent: 18,
     defaultGstMode: 'CGST_SGST',
     defaultTerms:
-      '1. 50% advance with confirmed purchase order; balance 50% prior to dispatch.\n2. Standard manufacturing lead time is 2–3 weeks for custom brass finishes.\n3. All luminaires include a 2-year studio warranty against driver or manufacturing defects.',
+      '1. 50% advance with confirmed order; balance 50% before delivery.\n2. Standard delivery time is 2–3 weeks for custom finishes.\n3. All lights include a 2-year warranty against driver or manufacturing defects.',
     bankDetails: '',
   };
 }

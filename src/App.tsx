@@ -5,7 +5,7 @@
 
 import React from 'react';
 import { onAuthStateChanged, signInWithPopup, signOut, type User } from 'firebase/auth';
-import { CheckCircle2, AlertCircle } from 'lucide-react';
+import { CheckCircle2, AlertCircle, Download, X } from 'lucide-react';
 import { auth, googleProvider } from './firebase';
 import { STARTER_FIXTURE_TEMPLATES } from './data/preloadedFixtures';
 import {
@@ -23,37 +23,61 @@ import {
   subscribeStudioProfile,
 } from './services/studioFirestore';
 import {
+  FIXTURE_CATEGORIES,
   MAX_QUOTE_ITEMS,
   type FixtureProduct,
   type Quotation,
   type QuoteLineItem,
+  type QuoteStatus,
   type StudioProfile,
 } from './types/studio';
 import {
+  getStoredCustomCategories,
+  mergeLightCategories,
+  saveCustomLightCategory,
+} from './utils/customCategories';
+import {
   computeQuotationTotals,
-  generateQuoteNumber,
+  generateNextQuoteNumber,
   getDefaultDates,
 } from './utils/pricing';
+import {
+  applyAccentColor,
+  applyThemeMode,
+  getStoredAccentHex,
+  getStoredThemeMode,
+  type ThemeMode,
+} from './utils/accentTheme';
 import { exportProposalElementToPdf } from './utils/pdfExport';
+import { AiAgentWidget } from './components/AiAgentWidget';
 import { AuthLanding } from './components/AuthLanding';
 import { CatalogPickerModal } from './components/CatalogPickerModal';
 import { CatalogView } from './components/CatalogView';
 import { ErrorBoundary } from './components/ErrorBoundary';
+import { HomeView } from './components/HomeView';
+import { PageTransitionSkeleton } from './components/PageTransitionSkeleton';
 import { ProposalPreviewSheet } from './components/ProposalPreviewSheet';
 import {
   QuoteBuilderView,
   type ActiveQuoteDraft,
+  type QuoteBuilderTab,
 } from './components/QuoteBuilderView';
-import { SavedQuotesView } from './components/SavedQuotesView';
 import { StudioProfileView } from './components/StudioProfileView';
-import { TopBar, type AppView } from './components/TopBar';
+import {
+  DASHBOARD_MENU_POSITION,
+  TopBar,
+  type AppView,
+} from './components/TopBar';
 
-function buildEmptyDraft(profile: StudioProfile): ActiveQuoteDraft {
+function buildEmptyDraft(
+  profile: StudioProfile,
+  existingQuoteNumbers: string[] = []
+): ActiveQuoteDraft {
   const { issueDate, validUntil } = getDefaultDates();
   return {
     id: null,
     persistedStatus: null,
-    quoteNumber: generateQuoteNumber(),
+    quoteNumber: generateNextQuoteNumber(existingQuoteNumbers),
     status: 'Draft',
     issueDate,
     validUntil,
@@ -79,9 +103,17 @@ function StudioApp() {
   const [isSigningIn, setIsSigningIn] = React.useState(false);
   const [authError, setAuthError] = React.useState<string | null>(null);
 
-  const [activeView, setActiveView] = React.useState<AppView>('builder');
+  const [activeView, setActiveView] = React.useState<AppView>('home');
+  const [builderTab, setBuilderTab] = React.useState<QuoteBuilderTab>('editor');
+  const [isViewTransitioning, setIsViewTransitioning] = React.useState(false);
+  const viewTransitionTimerRef = React.useRef<number | null>(null);
+  const [isSettingsOpen, setIsSettingsOpen] = React.useState(false);
+  const [isAiAgentOpen, setIsAiAgentOpen] = React.useState(false);
   const [studioProfile, setStudioProfile] = React.useState<StudioProfile | null>(null);
   const [userProducts, setUserProducts] = React.useState<FixtureProduct[]>([]);
+  const [customCategories, setCustomCategories] = React.useState<string[]>(() =>
+    getStoredCustomCategories()
+  );
   const [savedQuotes, setSavedQuotes] = React.useState<Quotation[]>([]);
   const [quotesLoading, setQuotesLoading] = React.useState(true);
 
@@ -90,9 +122,88 @@ function StudioApp() {
   const [isSavingQuote, setIsSavingQuote] = React.useState(false);
   const [isCatalogPickerOpen, setIsCatalogPickerOpen] = React.useState(false);
 
-  const [pdfTarget, setPdfTarget] = React.useState<ActiveQuoteDraft | null>(null);
+  const [pdfTarget, setPdfTarget] = React.useState<{
+    draft: ActiveQuoteDraft;
+    autoSaved: boolean;
+  } | null>(null);
   const [isExportingPdf, setIsExportingPdf] = React.useState(false);
+  const [readyPdfDownload, setReadyPdfDownload] = React.useState<{
+    url: string;
+    filename: string;
+    file?: File;
+  } | null>(null);
   const pdfCaptureRef = React.useRef<HTMLDivElement>(null);
+  const mainScrollRef = React.useRef<HTMLElement>(null);
+
+  const dismissReadyPdf = React.useCallback(() => {
+    setReadyPdfDownload((prev) => {
+      if (prev?.url) URL.revokeObjectURL(prev.url);
+      return null;
+    });
+  }, []);
+
+  React.useEffect(() => {
+    return () => {
+      if (readyPdfDownload?.url) {
+        URL.revokeObjectURL(readyPdfDownload.url);
+      }
+    };
+  }, [readyPdfDownload]);
+
+  const [themeMode, setThemeMode] = React.useState<ThemeMode>(() => getStoredThemeMode());
+  const [accentHex, setAccentHex] = React.useState<string>(() =>
+    getStoredAccentHex(getStoredThemeMode())
+  );
+
+  const navigateToView = React.useCallback(
+    (nextView: AppView, nextBuilderTab?: QuoteBuilderTab) => {
+      setIsSettingsOpen(false);
+      setIsAiAgentOpen(false);
+      if (nextView === 'builder' && nextBuilderTab) {
+        setBuilderTab(nextBuilderTab);
+      } else if (nextView === 'builder') {
+        setBuilderTab('editor');
+      }
+      if (nextView === activeView) return;
+      setActiveView(nextView);
+      setIsViewTransitioning(true);
+      if (viewTransitionTimerRef.current !== null) {
+        window.clearTimeout(viewTransitionTimerRef.current);
+      }
+      viewTransitionTimerRef.current = window.setTimeout(() => {
+        setIsViewTransitioning(false);
+        viewTransitionTimerRef.current = null;
+      }, 200);
+    },
+    [activeView]
+  );
+
+  React.useEffect(() => {
+    return () => {
+      if (viewTransitionTimerRef.current !== null) {
+        window.clearTimeout(viewTransitionTimerRef.current);
+      }
+    };
+  }, []);
+
+  React.useEffect(() => {
+    mainScrollRef.current?.scrollTo({ top: 0 });
+  }, [activeView]);
+
+  const handleChangeThemeMode = React.useCallback((nextMode: ThemeMode) => {
+    const appliedMode = applyThemeMode(nextMode);
+    setThemeMode(appliedMode);
+    const nextAccent = applyAccentColor(getStoredAccentHex(appliedMode), appliedMode);
+    setAccentHex(nextAccent);
+  }, []);
+
+  const handleChangeAccentHex = React.useCallback(
+    (nextHex: string) => {
+      const applied = applyAccentColor(nextHex, themeMode);
+      setAccentHex(applied);
+    },
+    [themeMode]
+  );
 
   const [toast, setToast] = React.useState<{
     message: string;
@@ -151,6 +262,13 @@ function StudioApp() {
         unsubQuotes = subscribeQuotes(user.uid, (quotes) => {
           setSavedQuotes(quotes);
           setQuotesLoading(false);
+          const nextNum = generateNextQuoteNumber(quotes.map((q) => q.quoteNumber));
+          setDraft((prev) => {
+            if (!prev || prev.id !== null || prev.items.length > 0 || prev.clientName || prev.clientCompany) {
+              return prev;
+            }
+            return { ...prev, quoteNumber: nextNum };
+          });
         });
       })
       .catch((error) => {
@@ -199,7 +317,7 @@ function StudioApp() {
     return {
       uid: '',
       studioName: 'Lumina Atelier',
-      tagline: 'Architectural Luminaires & Bespoke Lighting Design',
+      tagline: 'Custom Lighting & Design',
       gstin: '',
       address: '',
       phone: '',
@@ -221,6 +339,35 @@ function StudioApp() {
     [user?.uid]
   );
 
+  const availableCategories = React.useMemo(
+    () =>
+      mergeLightCategories(
+        FIXTURE_CATEGORIES,
+        customCategories,
+        userProducts.map((p) => p.category),
+        (draft?.items ?? []).map((i) => i.category)
+      ),
+    [customCategories, userProducts, draft?.items]
+  );
+
+  const handleAddCategory = React.useCallback(
+    (rawName: string): string | null => {
+      const { category, isNew, categories } = saveCustomLightCategory(rawName);
+      if (!category) {
+        notify('Enter a category name first.', true);
+        return null;
+      }
+      setCustomCategories(categories);
+      notify(
+        isNew
+          ? `Added category "${category}".`
+          : `Category "${category}" is already available.`
+      );
+      return category;
+    },
+    [notify]
+  );
+
   const updateDraft = React.useCallback(
     (updater: (prev: ActiveQuoteDraft) => ActiveQuoteDraft) => {
       setDraft((prev) => {
@@ -232,6 +379,59 @@ function StudioApp() {
     []
   );
 
+  const persistQuoteToCloud = React.useCallback(
+    async (targetDraft: ActiveQuoteDraft): Promise<ActiveQuoteDraft> => {
+      if (!user) {
+        throw new Error('Sign in required to save quotations.');
+      }
+      if (targetDraft.persistedStatus === 'Approved') {
+        return targetDraft;
+      }
+
+      const normalizedQuoteNumber =
+        targetDraft.quoteNumber.trim() ||
+        generateNextQuoteNumber(savedQuotes.map((q) => q.quoteNumber));
+      const isNew = !targetDraft.id;
+      const quoteId = targetDraft.id ?? createFirestoreDocId('quote');
+      const computedTotals = computeQuotationTotals(
+        targetDraft.items,
+        targetDraft.pricingConfig
+      );
+
+      await saveQuote(
+        user.uid,
+        quoteId,
+        {
+          quoteNumber: normalizedQuoteNumber,
+          status: targetDraft.status,
+          issueDate: targetDraft.issueDate,
+          validUntil: targetDraft.validUntil,
+          clientName: targetDraft.clientName,
+          clientCompany: targetDraft.clientCompany,
+          clientPhone: targetDraft.clientPhone,
+          clientEmail: targetDraft.clientEmail,
+          siteAddress: targetDraft.siteAddress,
+          items: targetDraft.items,
+          pricingConfig: targetDraft.pricingConfig,
+          computedTotals,
+          notes: targetDraft.notes,
+        },
+        isNew
+      );
+
+      const savedDraft: ActiveQuoteDraft = {
+        ...targetDraft,
+        id: quoteId,
+        quoteNumber: normalizedQuoteNumber,
+        persistedStatus: targetDraft.status,
+      };
+      setDraft(savedDraft);
+      setHasUnsavedChanges(false);
+      return savedDraft;
+    },
+    [savedQuotes, user]
+  );
+
   const handleSaveQuote = async () => {
     if (!user || !draft) return;
     if (!draft.quoteNumber.trim()) {
@@ -241,41 +441,7 @@ function StudioApp() {
 
     setIsSavingQuote(true);
     try {
-      const isNew = !draft.id;
-      const quoteId = draft.id ?? createFirestoreDocId('quote');
-      const computedTotals = computeQuotationTotals(draft.items, draft.pricingConfig);
-
-      await saveQuote(
-        user.uid,
-        quoteId,
-        {
-          quoteNumber: draft.quoteNumber.trim(),
-          status: draft.status,
-          issueDate: draft.issueDate,
-          validUntil: draft.validUntil,
-          clientName: draft.clientName,
-          clientCompany: draft.clientCompany,
-          clientPhone: draft.clientPhone,
-          clientEmail: draft.clientEmail,
-          siteAddress: draft.siteAddress,
-          items: draft.items,
-          pricingConfig: draft.pricingConfig,
-          computedTotals,
-          notes: draft.notes,
-        },
-        isNew
-      );
-
-      setDraft((prev) =>
-        prev
-          ? {
-              ...prev,
-              id: quoteId,
-              persistedStatus: prev.status,
-            }
-          : prev
-      );
-      setHasUnsavedChanges(false);
+      await persistQuoteToCloud(draft);
       notify('Quotation saved to your cloud workspace.');
     } catch (error) {
       notify(
@@ -310,40 +476,77 @@ function StudioApp() {
     }
   };
 
+  const handleSelectQuoteStatus = async (nextStatus: QuoteStatus) => {
+    if (!draft) return;
+
+    if (draft.persistedStatus === 'Approved') {
+      if (nextStatus === 'Draft') {
+        await handleReopenApproved();
+      } else {
+        notify('Reopen as Draft first before switching status.', true);
+      }
+      return;
+    }
+
+    if (draft.status === nextStatus && (!draft.id || !hasUnsavedChanges)) {
+      return;
+    }
+
+    const updatedDraft: ActiveQuoteDraft = { ...draft, status: nextStatus };
+    setDraft(updatedDraft);
+
+    if (updatedDraft.id && user) {
+      setIsSavingQuote(true);
+      try {
+        await persistQuoteToCloud(updatedDraft);
+        notify(`Quotation marked as ${nextStatus}.`);
+      } catch (error) {
+        setHasUnsavedChanges(true);
+        notify(
+          error instanceof Error ? error.message : 'Could not update quote status.',
+          true
+        );
+      } finally {
+        setIsSavingQuote(false);
+      }
+    } else {
+      setHasUnsavedChanges(true);
+    }
+  };
+
   const handleNewQuote = () => {
-    setDraft(buildEmptyDraft(activeProfile));
+    setDraft(
+      buildEmptyDraft(
+        activeProfile,
+        savedQuotes.map((q) => q.quoteNumber)
+      )
+    );
     setHasUnsavedChanges(false);
-    setActiveView('builder');
+    navigateToView('builder');
   };
 
   const handleDuplicateDraft = () => {
     if (!draft) return;
     const { issueDate, validUntil } = getDefaultDates();
+    const existingNumbers = [
+      ...savedQuotes.map((q) => q.quoteNumber),
+      draft.quoteNumber,
+    ];
     setDraft({
       ...draft,
       id: null,
       persistedStatus: null,
       status: 'Draft',
-      quoteNumber: generateQuoteNumber(),
+      quoteNumber: generateNextQuoteNumber(existingNumbers),
       issueDate,
       validUntil,
     });
     setHasUnsavedChanges(true);
-    setActiveView('builder');
+    navigateToView('builder');
     notify('Duplicated into a new Draft quotation.');
   };
 
-  const handleAddFixtureToQuote = (product: FixtureProduct) => {
-    if (!draft) return;
-    if (draft.persistedStatus === 'Approved') {
-      notify('Reopen or duplicate this Approved quotation before adding items.', true);
-      return;
-    }
-    if (draft.items.length >= MAX_QUOTE_ITEMS) {
-      notify(`Maximum of ${MAX_QUOTE_ITEMS} line items per quote.`, true);
-      return;
-    }
-
+  const buildQuoteLineItem = (product: FixtureProduct, idx: number): QuoteLineItem => {
     const specs = [
       product.finish,
       product.dimensions,
@@ -353,8 +556,8 @@ function StudioApp() {
       .filter(Boolean)
       .join(' · ');
 
-    const newItem: QuoteLineItem = {
-      id: `item_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+    return {
+      id: `item_${Date.now()}_${idx}_${Math.random().toString(36).slice(2, 6)}`,
       name: product.name,
       sku: product.sku,
       category: product.category,
@@ -364,13 +567,43 @@ function StudioApp() {
       unitPriceInr: product.unitPriceInr,
       discountPercent: 0,
     };
+  };
+
+  const handleAddFixturesToQuote = (products: FixtureProduct[]) => {
+    if (!draft || products.length === 0) return;
+    if (draft.persistedStatus === 'Approved') {
+      notify('Reopen or duplicate this Approved quotation before adding items.', true);
+      return;
+    }
+    const remainingSlots = MAX_QUOTE_ITEMS - draft.items.length;
+    if (remainingSlots <= 0) {
+      notify(`Maximum of ${MAX_QUOTE_ITEMS} line items per quote.`, true);
+      return;
+    }
+
+    const toAdd = products.slice(0, remainingSlots);
+    const skipped = products.length - toAdd.length;
+    const newItems = toAdd.map((prod, idx) => buildQuoteLineItem(prod, idx));
 
     updateDraft((prev) => ({
       ...prev,
-      items: [...prev.items, newItem],
+      items: [...prev.items, ...newItems],
     }));
-    setActiveView('builder');
-    notify(`Added "${product.name}" to quotation.`);
+    navigateToView('builder');
+
+    if (skipped > 0) {
+      notify(
+        `Added ${toAdd.length} ${toAdd.length === 1 ? 'item' : 'items'} (${skipped} skipped at ${MAX_QUOTE_ITEMS}-item limit).`
+      );
+    } else if (toAdd.length === 1) {
+      notify(`Added "${toAdd[0].name}" to quote.`);
+    } else {
+      notify(`Added ${toAdd.length} items to quote.`);
+    }
+  };
+
+  const handleAddFixtureToQuote = (product: FixtureProduct) => {
+    handleAddFixturesToQuote([product]);
   };
 
   const handleSaveItemToCatalog = async (item: QuoteLineItem) => {
@@ -393,7 +626,7 @@ function StudioApp() {
       },
       true
     );
-    notify(`Saved "${item.name}" to your Studio Catalog.`);
+    notify(`Saved "${item.name}" to your Catalog.`);
   };
 
   const handleSaveProduct = async (
@@ -412,7 +645,7 @@ function StudioApp() {
   const handleDeleteProduct = async (productId: string) => {
     if (!user) return;
     await deleteProduct(user.uid, productId);
-    notify('Fixture removed from your catalog.');
+    notify('Product removed from your catalog.');
   };
 
   const handleOpenSavedQuote = (quote: Quotation) => {
@@ -433,7 +666,7 @@ function StudioApp() {
       notes: quote.notes,
     });
     setHasUnsavedChanges(false);
-    setActiveView('builder');
+    navigateToView('builder');
   };
 
   const handleDuplicateSavedQuote = (quote: Quotation) => {
@@ -441,7 +674,7 @@ function StudioApp() {
     setDraft({
       id: null,
       persistedStatus: null,
-      quoteNumber: generateQuoteNumber(),
+      quoteNumber: generateNextQuoteNumber(savedQuotes.map((q) => q.quoteNumber)),
       status: 'Draft',
       issueDate,
       validUntil,
@@ -455,7 +688,7 @@ function StudioApp() {
       notes: quote.notes,
     });
     setHasUnsavedChanges(true);
-    setActiveView('builder');
+    navigateToView('builder');
     notify(`Duplicated ${quote.quoteNumber} into a new Draft.`);
   };
 
@@ -463,16 +696,45 @@ function StudioApp() {
     if (!user) return;
     await deleteQuote(user.uid, quoteId);
     if (draft?.id === quoteId) {
-      setDraft(buildEmptyDraft(activeProfile));
+      const remainingNumbers = savedQuotes
+        .filter((q) => q.id !== quoteId)
+        .map((q) => q.quoteNumber);
+      setDraft(buildEmptyDraft(activeProfile, remainingNumbers));
       setHasUnsavedChanges(false);
     }
     notify('Quotation deleted.');
   };
 
-  const triggerPdfExport = (targetDraft: ActiveQuoteDraft) => {
+  const triggerPdfExport = (targetDraft: ActiveQuoteDraft, autoSaved = false) => {
     if (isExportingPdf) return;
     setIsExportingPdf(true);
-    setPdfTarget(targetDraft);
+    setPdfTarget({ draft: targetDraft, autoSaved });
+  };
+
+  const handleExportActiveQuotePdf = async () => {
+    if (isExportingPdf || isSavingQuote) return;
+    const baseDraft = draft ?? buildEmptyDraft(activeProfile);
+    let resolvedDraft = baseDraft;
+    let didAutoSave = false;
+
+    if (user && baseDraft.persistedStatus !== 'Approved') {
+      setIsSavingQuote(true);
+      try {
+        resolvedDraft = await persistQuoteToCloud(baseDraft);
+        didAutoSave = true;
+      } catch (error) {
+        notify(
+          error instanceof Error ? error.message : 'Failed to auto-save quotation before PDF export.',
+          true
+        );
+        setIsSavingQuote(false);
+        return;
+      } finally {
+        setIsSavingQuote(false);
+      }
+    }
+
+    triggerPdfExport(resolvedDraft, didAutoSave);
   };
 
   // Run actual off-screen capture once pdfTarget renders into pdfCaptureRef
@@ -487,11 +749,23 @@ function StudioApp() {
 
       try {
         const clientLabel =
-          pdfTarget.clientCompany || pdfTarget.clientName || 'Client';
-        const fileName = `${pdfTarget.quoteNumber || 'Quotation'}-${clientLabel}`;
-        await exportProposalElementToPdf(pdfCaptureRef.current, fileName);
+          pdfTarget.draft.clientCompany || pdfTarget.draft.clientName || 'Client';
+        const fileName = `${pdfTarget.draft.quoteNumber || 'Quotation'}-${clientLabel}`;
+        const result = await exportProposalElementToPdf(pdfCaptureRef.current, fileName);
         if (!cancelled) {
-          notify('Client PDF exported and downloaded.');
+          if (result.method === 'manual' && result.blobUrl) {
+            setReadyPdfDownload((prev) => {
+              if (prev?.url) URL.revokeObjectURL(prev.url);
+              return { url: result.blobUrl!, filename: result.filename, file: result.file };
+            });
+            notify('PDF ready. Tap Open or Share to save on iOS.');
+          } else {
+            notify(
+              pdfTarget.autoSaved
+                ? 'Saved to cloud & PDF downloaded.'
+                : 'Client PDF exported and downloaded.'
+            );
+          }
         }
       } catch (error) {
         if (!cancelled) {
@@ -518,12 +792,12 @@ function StudioApp() {
 
   if (!authReady) {
     return (
-      <div className="min-h-screen bg-[#FBF9F5] flex items-center justify-center">
-        <div className="bg-white rounded-[32px] border border-[#1F1B16]/10 px-8 py-6 text-center">
-          <p className="font-display text-2xl font-semibold text-[#1F1B16]">
+      <div className="h-screen overflow-hidden bg-page flex items-center justify-center">
+        <div className="text-center">
+          <p className="font-display text-lg font-medium text-primary">
             Lumina Atelier
           </p>
-          <p className="text-xs text-[#6E6559] mt-1">Loading your studio workspace...</p>
+          <p className="text-xs text-muted mt-1">Loading workspace</p>
         </div>
       </div>
     );
@@ -541,149 +815,296 @@ function StudioApp() {
 
   const currentDraft = draft ?? buildEmptyDraft(activeProfile);
 
+  const isLeftSidebar = DASHBOARD_MENU_POSITION === 'left';
+  const isRightSidebar = DASHBOARD_MENU_POSITION === 'right';
+  const isSidebar = isLeftSidebar || isRightSidebar;
+
   return (
-    <div className="min-h-screen bg-[#FBF9F5] text-[#1F1B16] flex flex-col">
+    <div
+      className={`h-[100dvh] overflow-hidden bg-page text-primary flex ${
+        isSidebar ? 'flex-col md:flex-row' : 'flex-col'
+      }`}
+    >
       <TopBar
         activeView={activeView}
-        onNavigate={setActiveView}
-        onExportPdf={() => triggerPdfExport(currentDraft)}
-        isExportingPdf={isExportingPdf}
+        onNavigate={navigateToView}
+        onOpenSettings={() => {
+          setIsAiAgentOpen(false);
+          setIsSettingsOpen(true);
+        }}
+        isSettingsOpen={isSettingsOpen}
+        isAiAgentOpen={isAiAgentOpen}
+        onToggleAiAgent={() => {
+          setIsSettingsOpen(false);
+          setIsAiAgentOpen((prev) => !prev);
+        }}
+        onNewQuote={handleNewQuote}
+        onExportPdf={() => void handleExportActiveQuotePdf()}
+        isExportingPdf={isExportingPdf || isSavingQuote}
         studioName={activeProfile.studioName}
       />
 
-      <main className="flex-1">
-        {activeView === 'builder' && (
-          <QuoteBuilderView
-            draft={currentDraft}
-            onChangeDraft={updateDraft}
-            studio={activeProfile}
-            hasUnsavedChanges={hasUnsavedChanges}
-            isSaving={isSavingQuote}
-            isExportingPdf={isExportingPdf}
-            onSaveQuote={handleSaveQuote}
-            onNewQuote={handleNewQuote}
-            onDuplicateDraft={handleDuplicateDraft}
-            onReopenApproved={handleReopenApproved}
-            onExportPdf={() => triggerPdfExport(currentDraft)}
-            onOpenCatalogPicker={() => setIsCatalogPickerOpen(true)}
-            onSaveItemToCatalog={handleSaveItemToCatalog}
-            onNotify={notify}
-          />
-        )}
+      <main
+        ref={mainScrollRef}
+        className={`flex-1 min-w-0 min-h-0 overflow-y-auto pb-36 md:pb-0 [scrollbar-gutter:stable] ${
+          isLeftSidebar ? 'md:order-2' : isRightSidebar ? 'md:order-1' : ''
+        }`}
+      >
+        {isViewTransitioning ? (
+          <PageTransitionSkeleton view={activeView} />
+        ) : (
+          <>
+            {activeView === 'home' && (
+              <HomeView
+                userName={user.displayName}
+                studio={activeProfile}
+                savedQuotes={savedQuotes}
+                userProducts={userProducts}
+                templateProducts={templateProducts}
+                quotesLoading={quotesLoading}
+                activeDraft={currentDraft}
+                onNavigate={navigateToView}
+                onOpenSavedQuotes={() => navigateToView('builder', 'saved')}
+                onOpenSettings={() => setIsSettingsOpen(true)}
+                onNewQuote={handleNewQuote}
+                onOpenQuote={handleOpenSavedQuote}
+                onAddFixtureToQuote={handleAddFixtureToQuote}
+                onNotify={notify}
+              />
+            )}
 
-        {activeView === 'quotes' && (
-          <SavedQuotesView
-            quotes={savedQuotes}
-            isLoading={quotesLoading}
-            onOpenQuote={handleOpenSavedQuote}
-            onDuplicateQuote={handleDuplicateSavedQuote}
-            onExportQuotePdf={(q) =>
-              triggerPdfExport({
-                id: q.id,
-                persistedStatus: q.status,
-                quoteNumber: q.quoteNumber,
-                status: q.status,
-                issueDate: q.issueDate,
-                validUntil: q.validUntil,
-                clientName: q.clientName,
-                clientCompany: q.clientCompany,
-                clientPhone: q.clientPhone,
-                clientEmail: q.clientEmail,
-                siteAddress: q.siteAddress,
-                items: q.items,
-                pricingConfig: q.pricingConfig,
-                notes: q.notes,
-              })
-            }
-            onDeleteQuote={handleDeleteQuote}
-            onCreateNewQuote={handleNewQuote}
-          />
-        )}
+            {activeView === 'builder' && (
+              <QuoteBuilderView
+                draft={currentDraft}
+                categories={availableCategories}
+                onAddCategory={handleAddCategory}
+                builderTab={builderTab}
+                onChangeBuilderTab={setBuilderTab}
+                savedQuotes={savedQuotes}
+                quotesLoading={quotesLoading}
+                onOpenQuote={handleOpenSavedQuote}
+                onDuplicateQuote={handleDuplicateSavedQuote}
+                onExportQuotePdf={(q) =>
+                  triggerPdfExport(
+                    {
+                      id: q.id,
+                      persistedStatus: q.status,
+                      quoteNumber: q.quoteNumber,
+                      status: q.status,
+                      issueDate: q.issueDate,
+                      validUntil: q.validUntil,
+                      clientName: q.clientName,
+                      clientCompany: q.clientCompany,
+                      clientPhone: q.clientPhone,
+                      clientEmail: q.clientEmail,
+                      siteAddress: q.siteAddress,
+                      items: q.items,
+                      pricingConfig: q.pricingConfig,
+                      notes: q.notes,
+                    },
+                    false
+                  )
+                }
+                onDeleteQuote={handleDeleteQuote}
+                onChangeDraft={updateDraft}
+                onSelectStatus={handleSelectQuoteStatus}
+                studio={activeProfile}
+                hasUnsavedChanges={hasUnsavedChanges}
+                isSaving={isSavingQuote}
+                isExportingPdf={isExportingPdf}
+                onSaveQuote={handleSaveQuote}
+                onNewQuote={handleNewQuote}
+                onDuplicateDraft={handleDuplicateDraft}
+                onReopenApproved={handleReopenApproved}
+                onExportPdf={() => void handleExportActiveQuotePdf()}
+                onOpenCatalogPicker={() => setIsCatalogPickerOpen(true)}
+                onSaveItemToCatalog={handleSaveItemToCatalog}
+                onNotify={notify}
+              />
+            )}
 
-        {activeView === 'catalog' && (
-          <CatalogView
-            userProducts={userProducts}
-            templateProducts={templateProducts}
-            onSaveProduct={handleSaveProduct}
-            onDeleteProduct={handleDeleteProduct}
-            onAddToQuote={handleAddFixtureToQuote}
-            onNotify={notify}
-          />
-        )}
-
-        {activeView === 'profile' && (
-          <StudioProfileView
-            profile={activeProfile}
-            userEmail={user.email}
-            userName={user.displayName}
-            onSaveProfile={(payload) => saveStudioProfile(user.uid, payload)}
-            onSignOut={handleSignOut}
-            onNotify={notify}
-          />
+            {activeView === 'catalog' && (
+              <CatalogView
+                userProducts={userProducts}
+                categories={availableCategories}
+                onAddCategory={handleAddCategory}
+                onSaveProduct={handleSaveProduct}
+                onDeleteProduct={handleDeleteProduct}
+                onAddToQuote={handleAddFixtureToQuote}
+                onAddMultipleToQuote={handleAddFixturesToQuote}
+                onNotify={notify}
+              />
+            )}
+          </>
         )}
       </main>
+
+      <StudioProfileView
+        isOpen={isSettingsOpen}
+        onClose={() => setIsSettingsOpen(false)}
+        profile={activeProfile}
+        userEmail={user.email}
+        userName={user.displayName}
+        themeMode={themeMode}
+        onChangeThemeMode={handleChangeThemeMode}
+        accentHex={accentHex}
+        onChangeAccentHex={handleChangeAccentHex}
+        onSaveProfile={(payload) => saveStudioProfile(user.uid, payload)}
+        onSignOut={async () => {
+          setIsSettingsOpen(false);
+          await handleSignOut();
+        }}
+        onNotify={notify}
+      />
 
       <CatalogPickerModal
         isOpen={isCatalogPickerOpen}
         onClose={() => setIsCatalogPickerOpen(false)}
         userProducts={userProducts}
         templateProducts={templateProducts}
+        categories={availableCategories}
         onSelectFixture={handleAddFixtureToQuote}
-        onCreateCustomFixture={() => setActiveView('catalog')}
+        onSelectFixtures={handleAddFixturesToQuote}
+        onCreateCustomFixture={() => navigateToView('catalog')}
       />
 
-      {/* Off-screen unscaled A4 container for pixel-accurate PDF generation */}
+      {/* In-viewport hidden A4 container so WebKit paints all images cleanly */}
       {pdfTarget && (
         <div
           aria-hidden="true"
           style={{
             position: 'fixed',
-            left: '-12000px',
+            left: 0,
             top: 0,
+            width: '794px',
+            opacity: 0,
+            zIndex: -1,
             pointerEvents: 'none',
           }}
         >
           <div ref={pdfCaptureRef}>
             <ProposalPreviewSheet
               studio={activeProfile}
-              quoteNumber={pdfTarget.quoteNumber}
-              status={pdfTarget.status}
-              issueDate={pdfTarget.issueDate}
-              validUntil={pdfTarget.validUntil}
-              clientName={pdfTarget.clientName}
-              clientCompany={pdfTarget.clientCompany}
-              clientPhone={pdfTarget.clientPhone}
-              clientEmail={pdfTarget.clientEmail}
-              siteAddress={pdfTarget.siteAddress}
-              items={pdfTarget.items}
-              pricingConfig={pdfTarget.pricingConfig}
-              notes={pdfTarget.notes}
+              quoteNumber={pdfTarget.draft.quoteNumber}
+              status={pdfTarget.draft.status}
+              issueDate={pdfTarget.draft.issueDate}
+              validUntil={pdfTarget.draft.validUntil}
+              clientName={pdfTarget.draft.clientName}
+              clientCompany={pdfTarget.draft.clientCompany}
+              clientPhone={pdfTarget.draft.clientPhone}
+              clientEmail={pdfTarget.draft.clientEmail}
+              siteAddress={pdfTarget.draft.siteAddress}
+              items={pdfTarget.draft.items}
+              pricingConfig={pdfTarget.draft.pricingConfig}
+              notes={pdfTarget.draft.notes}
               forPdfCapture
             />
           </div>
         </div>
       )}
 
-      {/* Non-blocking curved toast feedback */}
+      {/* iOS manual PDF delivery bar when async capture outlives tap gesture */}
+      {readyPdfDownload && (
+        <div
+          className={`fixed bottom-[calc(6.75rem+env(safe-area-inset-bottom))] md:bottom-20 left-4 right-4 sm:left-auto ${
+            isRightSidebar ? 'sm:right-5 md:right-72' : 'sm:right-5'
+          } z-50 sm:max-w-sm`}
+        >
+          <div className="rounded-xl p-4 border border-hairline-strong bg-card text-primary shadow-[var(--preview-shadow)] flex items-center justify-between gap-3">
+            <div className="min-w-0">
+              <p className="text-xs font-medium text-primary truncate">
+                {readyPdfDownload.filename}
+              </p>
+              <p className="text-xs text-muted mt-1">
+                Tap to open or save on iOS
+              </p>
+            </div>
+            <div className="flex items-center gap-2 shrink-0">
+              {readyPdfDownload.file &&
+                typeof navigator !== 'undefined' &&
+                typeof navigator.share === 'function' &&
+                navigator.canShare?.({ files: [readyPdfDownload.file] }) && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const file = readyPdfDownload.file;
+                      if (!file) return;
+                      void navigator
+                        .share({ files: [file], title: readyPdfDownload.filename })
+                        .then(() => dismissReadyPdf())
+                        .catch((err) => {
+                          if (!(err instanceof DOMException && err.name === 'AbortError')) {
+                            window.open(readyPdfDownload.url, '_blank', 'noopener,noreferrer');
+                          }
+                        });
+                    }}
+                    className="h-8 px-3.5 rounded-full bg-accent hover:bg-accent-hover border border-accent/60 hover:border-accent text-accent-fg text-xs font-medium inline-flex items-center gap-1 transition-colors duration-150"
+                  >
+                    <Download className="w-4 h-4" strokeWidth={1.5} />
+                    <span>Save</span>
+                  </button>
+                )}
+              <a
+                href={readyPdfDownload.url}
+                download={readyPdfDownload.filename}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="h-8 px-3.5 rounded-full bg-card hover:bg-raised text-primary border border-hairline hover:border-hairline-strong text-xs font-medium inline-flex items-center transition-colors duration-150"
+              >
+                Open
+              </a>
+              <button
+                type="button"
+                onClick={dismissReadyPdf}
+                aria-label="Dismiss PDF banner"
+                className="w-8 h-8 rounded-full bg-card hover:bg-raised border border-hairline hover:border-hairline-strong text-secondary inline-flex items-center justify-center transition-colors duration-150"
+              >
+                <X className="w-4 h-4" strokeWidth={1.5} />
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Non-blocking toast feedback */}
       {toast && (
-        <div className="fixed bottom-6 right-6 z-50 max-w-sm">
+        <div
+          className={`fixed right-5 ${
+            isRightSidebar ? 'md:right-72' : ''
+          } z-50 max-w-sm ${
+            readyPdfDownload
+              ? 'bottom-[calc(11.75rem+env(safe-area-inset-bottom))] md:bottom-40'
+              : 'bottom-[calc(6.75rem+env(safe-area-inset-bottom))] md:bottom-20'
+          }`}
+        >
           <div
             role="status"
-            className={`rounded-full px-5 py-3 shadow-lg border flex items-center gap-2.5 text-xs font-semibold ${
+            className={`rounded-xl px-4 py-3 border flex items-center gap-3 text-xs font-medium bg-card text-primary shadow-[var(--preview-shadow)] ${
               toast.isError
-                ? 'bg-[#B33A3A] text-white border-[#B33A3A]'
-                : 'bg-[#1F1B16] text-white border-[#1F1B16]'
+                ? 'border-negative-border'
+                : 'border-hairline-strong'
             }`}
           >
             {toast.isError ? (
-              <AlertCircle className="w-4 h-4 shrink-0" />
+              <AlertCircle className="w-4 h-4 text-negative shrink-0" strokeWidth={1.5} />
             ) : (
-              <CheckCircle2 className="w-4 h-4 text-[#EFE5D3] shrink-0" />
+              <CheckCircle2 className="w-4 h-4 text-positive shrink-0" strokeWidth={1.5} />
             )}
             <span>{toast.message}</span>
           </div>
         </div>
       )}
+
+      <AiAgentWidget
+        isOpen={isAiAgentOpen}
+        onClose={() => setIsAiAgentOpen(false)}
+        onToggle={() => {
+          setIsSettingsOpen(false);
+          setIsAiAgentOpen((prev) => !prev);
+        }}
+        onNotify={notify}
+        offsetRightSidebar={isRightSidebar}
+      />
     </div>
   );
 }

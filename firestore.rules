@@ -120,7 +120,7 @@ service cloud.firestore {
       data.uid == request.auth.uid &&
       data.name is string && data.name.size() >= 1 && data.name.size() <= 120 &&
       data.sku is string && data.sku.size() <= 60 &&
-      data.category in ['Pendant', 'Chandelier', 'Wall Sconce', 'Track & Spot', 'Floor & Table', 'Architectural'] &&
+      data.category is string && data.category.size() >= 1 && data.category.size() <= 40 &&
       data.finish is string && data.finish.size() <= 80 &&
       data.dimensions is string && data.dimensions.size() <= 80 &&
       data.wattage is string && data.wattage.size() <= 40 &&

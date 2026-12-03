@@ -10,10 +10,12 @@ import {
 import type { Quotation, QuoteStatus } from '../types/studio';
 import { formatInr } from '../utils/pricing';
 import { FixtureThumb } from './FixtureThumb';
+import { Button } from './Button';
 
 interface SavedQuotesViewProps {
   quotes: Quotation[];
   isLoading: boolean;
+  embedded?: boolean;
   onOpenQuote: (quote: Quotation) => void;
   onDuplicateQuote: (quote: Quotation) => void;
   onExportQuotePdf: (quote: Quotation) => void;
@@ -24,6 +26,7 @@ interface SavedQuotesViewProps {
 export const SavedQuotesView: React.FC<SavedQuotesViewProps> = ({
   quotes,
   isLoading,
+  embedded = false,
   onOpenQuote,
   onDuplicateQuote,
   onExportQuotePdf,
@@ -46,49 +49,54 @@ export const SavedQuotesView: React.FC<SavedQuotesViewProps> = ({
   });
 
   return (
-    <div className="max-w-[1440px] mx-auto px-4 sm:px-8 py-8 space-y-6">
-      <div className="bg-white rounded-[32px] border border-[#1F1B16]/10 p-6 sm:p-7 flex flex-wrap items-center justify-between gap-4">
-        <div>
-          <h1 className="font-display text-3xl font-semibold text-[#1F1B16]">
-            Saved Quotations
-          </h1>
-          <p className="text-xs text-[#6E6559] mt-1">
-            Cloud-synced proposals across your studio devices.
-          </p>
+    <div
+      className={
+        embedded
+          ? 'space-y-6'
+          : 'max-w-[1440px] mx-auto px-4 sm:px-8 py-8 space-y-6'
+      }
+    >
+      {!embedded && (
+        <div className="pb-5 border-b border-hairline flex flex-wrap items-center justify-between gap-4">
+          <div>
+            <h1 className="font-display text-3xl font-medium text-primary tracking-[-0.02em]">
+              Saved Quotes
+            </h1>
+            <p className="text-xs text-muted mt-1">
+              Saved across all your devices
+            </p>
+          </div>
+
+          <Button variant="primary" size="md" onClick={onCreateNewQuote}>
+            <FilePlus2 className="w-4 h-4" strokeWidth={1.5} />
+            <span>New Quote</span>
+          </Button>
         </div>
+      )}
 
-        <button
-          type="button"
-          onClick={onCreateNewQuote}
-          className="inline-flex items-center gap-2 rounded-full bg-[#9A6B2F] hover:bg-[#825823] text-white px-5 py-2.5 text-xs font-semibold transition-colors whitespace-nowrap"
-        >
-          <FilePlus2 className="w-4 h-4" />
-          <span>Create New Quote</span>
-        </button>
-      </div>
-
-      <div className="bg-white rounded-[28px] border border-[#1F1B16]/10 p-4 sm:p-5 flex flex-wrap items-center gap-3">
-        <div className="relative flex-1 min-w-[220px]">
-          <Search className="w-4 h-4 text-[#6E6559] absolute left-4 top-1/2 -translate-y-1/2 pointer-events-none" />
+      {/* Search & Filter Tabs */}
+      <div className="flex flex-wrap items-center justify-between gap-4">
+        <div className="relative flex-1 min-w-[240px] max-w-md">
+          <Search className="w-4 h-4 text-muted absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" strokeWidth={1.5} />
           <input
             type="text"
             value={search}
             onChange={(e) => setSearch(e.target.value)}
-            placeholder="Search by quote number, client, or project..."
-            className="w-full rounded-full bg-[#FBF9F5] border border-[#1F1B16]/10 pl-10 pr-4 py-2 text-sm text-[#1F1B16] focus:outline-none focus:border-[#9A6B2F]"
+            placeholder="Search quote number or client"
+            className="w-full rounded-lg bg-input border border-hairline-strong pl-9 pr-4 py-2 text-sm text-primary placeholder:text-muted focus:outline-none focus:border-accent"
           />
         </div>
 
-        <div className="flex items-center gap-1.5 bg-[#F3EFE6] rounded-full p-1">
+        <div className="flex items-center gap-5 border-b border-hairline">
           {(['All', 'Draft', 'Sent', 'Approved'] as const).map((st) => (
             <button
               key={st}
               type="button"
               onClick={() => setStatusFilter(st)}
-              className={`px-4 py-1.5 rounded-full text-xs font-semibold whitespace-nowrap transition-colors ${
+              className={`pb-2 text-xs font-medium whitespace-nowrap border-b-2 transition-colors duration-150 ${
                 statusFilter === st
-                  ? 'bg-[#1F1B16] text-white'
-                  : 'text-[#6E6559] hover:text-[#1F1B16]'
+                  ? 'border-accent text-primary'
+                  : 'border-transparent text-secondary hover:text-primary'
               }`}
             >
               {st}
@@ -98,37 +106,35 @@ export const SavedQuotesView: React.FC<SavedQuotesViewProps> = ({
       </div>
 
       {isLoading ? (
-        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-5">
+        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
           {[1, 2, 3].map((n) => (
             <div
               key={n}
-              className="h-56 rounded-[28px] bg-white border border-[#1F1B16]/8 animate-pulse p-6"
+              className="h-56 rounded-xl bg-card border border-hairline p-5"
             />
           ))}
         </div>
       ) : filtered.length === 0 ? (
-        <div className="bg-white rounded-[32px] border border-[#1F1B16]/10 p-12 text-center">
-          <p className="font-display text-2xl font-semibold text-[#1F1B16]">
-            {quotes.length === 0 ? 'No quotations saved yet' : 'No matching quotations'}
+        <div className="py-12 text-center">
+          <p className="font-display text-2xl font-medium text-primary">
+            {quotes.length === 0 ? 'No quotes saved yet' : 'No matching quotes'}
           </p>
-          <p className="text-sm text-[#6E6559] mt-2 max-w-md mx-auto">
+          <p className="text-sm text-muted mt-2 max-w-md mx-auto">
             {quotes.length === 0
-              ? 'Assemble your first lighting quotation with product photos and click Save to Cloud.'
-              : 'Adjust your search query or status filter to view other proposals.'}
+              ? 'Create a quote with product photos and save it to your account'
+              : 'Try a different search or filter'}
           </p>
           {quotes.length === 0 && (
-            <button
-              type="button"
-              onClick={onCreateNewQuote}
-              className="mt-5 inline-flex items-center gap-2 rounded-full bg-[#9A6B2F] hover:bg-[#825823] text-white px-6 py-2.5 text-sm font-semibold transition-colors"
-            >
-              <FilePlus2 className="w-4 h-4" />
-              <span>Start First Quotation</span>
-            </button>
+            <div className="mt-5 flex justify-center">
+              <Button variant="primary" size="lg" onClick={onCreateNewQuote}>
+                <FilePlus2 className="w-4 h-4" strokeWidth={1.5} />
+                <span>Create First Quote</span>
+              </Button>
+            </div>
           )}
         </div>
       ) : (
-        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-5">
+        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
           {filtered.map((quote) => {
             const previewItems = quote.items.slice(0, 3);
             const isDeleting = confirmDeleteId === quote.id;
@@ -136,31 +142,41 @@ export const SavedQuotesView: React.FC<SavedQuotesViewProps> = ({
             return (
               <article
                 key={quote.id}
-                className="bg-white rounded-[28px] border border-[#1F1B16]/10 p-5 flex flex-col justify-between gap-4 hover:border-[#9A6B2F]/40 transition-colors"
+                className="bg-card rounded-xl border border-hairline p-5 flex flex-col justify-between gap-4 hover:border-hairline-strong transition-colors duration-150"
               >
                 <div>
                   <div className="flex items-start justify-between gap-3">
                     <div className="min-w-0">
-                      <p className="font-mono-tabular text-xs font-semibold text-[#9A6B2F]">
+                      <p className="font-mono-tabular text-xs font-medium text-accent-ink">
                         {quote.quoteNumber}
                       </p>
-                      <h2 className="text-base font-semibold text-[#1F1B16] truncate mt-0.5">
+                      <h2 className="text-base font-medium text-primary truncate mt-1">
                         {quote.clientCompany || quote.clientName || 'Untitled Client'}
                       </h2>
-                      <p className="text-xs text-[#6E6559] truncate mt-0.5">
+                      <p className="text-xs text-muted truncate mt-1">
                         {quote.clientName ? `${quote.clientName} · ` : ''}
                         Issued {quote.issueDate || '—'}
                       </p>
                     </div>
                     <span
-                      className={`text-xs font-semibold rounded-full px-3 py-1 whitespace-nowrap shrink-0 ${
+                      className={`inline-flex items-center gap-2 text-xs font-medium whitespace-nowrap shrink-0 ${
                         quote.status === 'Approved'
-                          ? 'bg-[#2F6F4E]/12 text-[#2F6F4E]'
+                          ? 'text-positive'
                           : quote.status === 'Sent'
-                            ? 'bg-[#9A6B2F]/14 text-[#9A6B2F]'
-                            : 'bg-[#F3EFE6] text-[#6E6559]'
+                            ? 'text-accent-ink'
+                            : 'text-muted'
                       }`}
                     >
+                      <span
+                        aria-hidden="true"
+                        className={`w-2 h-2 rounded-full ${
+                          quote.status === 'Approved'
+                            ? 'bg-positive'
+                            : quote.status === 'Sent'
+                              ? 'bg-accent'
+                              : 'bg-muted'
+                        }`}
+                      />
                       {quote.status}
                     </span>
                   </div>
@@ -175,94 +191,98 @@ export const SavedQuotesView: React.FC<SavedQuotesViewProps> = ({
                           name={it.name}
                           category={it.category}
                           sizeClass="w-14 h-14"
-                          roundedClass="rounded-[15px]"
+                          roundedClass="rounded-lg"
                         />
                       ))
                     ) : (
-                      <div className="h-14 flex items-center text-xs text-[#6E6559]">
-                        No items attached yet
+                      <div className="h-14 flex items-center text-xs text-muted">
+                        No items attached
                       </div>
                     )}
                     {quote.items.length > 3 && (
-                      <span className="text-xs font-mono-tabular text-[#6E6559] pl-1">
+                      <span className="text-xs font-mono-tabular text-muted pl-1">
                         +{quote.items.length - 3} more
                       </span>
                     )}
                   </div>
                 </div>
 
-                <div className="pt-4 border-t border-[#1F1B16]/8 space-y-3">
+                <div className="pt-4 border-t border-hairline space-y-3">
                   <div className="flex items-baseline justify-between">
-                    <span className="text-xs text-[#6E6559]">
+                    <span className="text-xs text-muted">
                       {quote.items.length}{' '}
-                      {quote.items.length === 1 ? 'fixture' : 'fixtures'}
+                      {quote.items.length === 1 ? 'item' : 'items'}
                     </span>
-                    <span className="font-mono-tabular text-lg font-semibold text-[#1F1B16]">
+                    <span className="font-mono-tabular text-lg font-medium text-primary">
                       {formatInr(quote.computedTotals?.grandTotal ?? 0)}
                     </span>
                   </div>
 
                   {isDeleting ? (
-                    <div className="bg-[#B33A3A]/10 rounded-full px-3 py-1.5 flex items-center justify-between gap-2">
-                      <span className="text-xs font-medium text-[#B33A3A] pl-1">
-                        Delete permanently?
+                    <div className="bg-negative-soft border border-negative-border rounded-lg px-3 py-2 flex items-center justify-between gap-2">
+                      <span className="text-xs font-medium text-negative">
+                        Delete permanently
                       </span>
-                      <div className="flex items-center gap-1.5">
-                        <button
-                          type="button"
+                      <div className="flex items-center gap-2">
+                        <Button
+                          variant="ghost"
+                          size="xs"
                           onClick={() => setConfirmDeleteId(null)}
-                          className="rounded-full bg-white px-3 py-1 text-xs font-medium text-[#1F1B16]"
                         >
-                          Cancel
-                        </button>
-                        <button
-                          type="button"
+                          <span>Cancel</span>
+                        </Button>
+                        <Button
+                          variant="danger"
+                          size="xs"
                           onClick={() => {
                             void onDeleteQuote(quote.id);
                             setConfirmDeleteId(null);
                           }}
-                          className="rounded-full bg-[#B33A3A] text-white px-3 py-1 text-xs font-semibold"
                         >
-                          Delete
-                        </button>
+                          <span>Delete</span>
+                        </Button>
                       </div>
                     </div>
                   ) : (
                     <div className="flex items-center justify-between gap-2">
-                      <div className="flex items-center gap-1.5">
-                        <button
-                          type="button"
+                      <div className="flex items-center gap-2">
+                        <Button
+                          variant="primary"
+                          size="sm"
                           onClick={() => onOpenQuote(quote)}
-                          className="inline-flex items-center gap-1.5 rounded-full bg-[#1F1B16] hover:bg-[#9A6B2F] text-white px-4 py-1.5 text-xs font-semibold transition-colors whitespace-nowrap"
                         >
-                          <FolderOpen className="w-3.5 h-3.5" />
+                          <FolderOpen className="w-4 h-4" strokeWidth={1.5} />
                           <span>Open</span>
-                        </button>
-                        <button
-                          type="button"
+                        </Button>
+                        <Button
+                          variant="secondary"
+                          size="icon"
                           onClick={() => onExportQuotePdf(quote)}
                           title="Export PDF"
-                          className="w-8 h-8 rounded-full bg-[#F3EFE6] hover:bg-[#EFE5D3] flex items-center justify-center text-[#1F1B16] transition-colors"
+                          aria-label="Export PDF"
                         >
-                          <Download className="w-3.5 h-3.5" />
-                        </button>
-                        <button
-                          type="button"
+                          <Download className="w-4 h-4" strokeWidth={1.5} />
+                        </Button>
+                        <Button
+                          variant="secondary"
+                          size="icon"
                           onClick={() => onDuplicateQuote(quote)}
                           title="Duplicate quotation"
-                          className="w-8 h-8 rounded-full bg-[#F3EFE6] hover:bg-[#EFE5D3] flex items-center justify-center text-[#1F1B16] transition-colors"
+                          aria-label="Duplicate quotation"
                         >
-                          <Copy className="w-3.5 h-3.5" />
-                        </button>
+                          <Copy className="w-4 h-4" strokeWidth={1.5} />
+                        </Button>
                       </div>
-                      <button
-                        type="button"
+                      <Button
+                        variant="ghost"
+                        size="icon"
                         onClick={() => setConfirmDeleteId(quote.id)}
                         title="Delete quotation"
-                        className="w-8 h-8 rounded-full bg-[#FBF9F5] hover:bg-[#B33A3A]/10 flex items-center justify-center text-[#B33A3A] transition-colors"
+                        aria-label="Delete quotation"
+                        contentClassName="text-negative"
                       >
-                        <Trash2 className="w-3.5 h-3.5" />
-                      </button>
+                        <Trash2 className="w-4 h-4" strokeWidth={1.5} />
+                      </Button>
                     </div>
                   )}
                 </div>

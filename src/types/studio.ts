@@ -1,10 +1,4 @@
-export type FixtureCategory =
-  | 'Pendant'
-  | 'Chandelier'
-  | 'Wall Sconce'
-  | 'Track & Spot'
-  | 'Floor & Table'
-  | 'Architectural';
+export type FixtureCategory = string;
 
 export type GstMode = 'CGST_SGST' | 'IGST' | 'NONE';
 
@@ -120,6 +114,7 @@ export const FIELD_LIMITS = {
   terms: 1500,
   bankDetails: 600,
   productName: 120,
+  category: 40,
   sku: 60,
   finish: 80,
   dimensions: 80,

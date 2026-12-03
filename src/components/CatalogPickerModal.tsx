@@ -1,19 +1,21 @@
 import React from 'react';
-import { Plus, Search, X } from 'lucide-react';
+import { Check, CheckSquare, Plus, Search, X } from 'lucide-react';
 import {
-  FIXTURE_CATEGORIES,
   type FixtureCategory,
   type FixtureProduct,
 } from '../types/studio';
 import { formatInr } from '../utils/pricing';
 import { FixtureThumb } from './FixtureThumb';
+import { Button } from './Button';
 
 interface CatalogPickerModalProps {
   isOpen: boolean;
   onClose: () => void;
   userProducts: FixtureProduct[];
   templateProducts: FixtureProduct[];
+  categories: FixtureCategory[];
   onSelectFixture: (product: FixtureProduct) => void;
+  onSelectFixtures: (products: FixtureProduct[]) => void;
   onCreateCustomFixture: () => void;
 }
 
@@ -22,11 +24,22 @@ export const CatalogPickerModal: React.FC<CatalogPickerModalProps> = ({
   onClose,
   userProducts,
   templateProducts,
+  categories,
   onSelectFixture,
+  onSelectFixtures,
   onCreateCustomFixture,
 }) => {
   const [search, setSearch] = React.useState('');
   const [category, setCategory] = React.useState<'All' | FixtureCategory>('All');
+  const [isMultiSelect, setIsMultiSelect] = React.useState(false);
+  const [selectedIds, setSelectedIds] = React.useState<string[]>([]);
+
+  React.useEffect(() => {
+    if (!isOpen) {
+      setIsMultiSelect(false);
+      setSelectedIds([]);
+    }
+  }, [isOpen]);
 
   if (!isOpen) return null;
 
@@ -42,79 +55,119 @@ export const CatalogPickerModal: React.FC<CatalogPickerModalProps> = ({
     return matchesCat && matchesText;
   });
 
+  const toggleItem = (id: string) => {
+    setSelectedIds((prev) =>
+      prev.includes(id) ? prev.filter((item) => item !== id) : [...prev, id]
+    );
+  };
+
+  const toggleMultiMode = () => {
+    setIsMultiSelect((prev) => {
+      if (prev) setSelectedIds([]);
+      return !prev;
+    });
+  };
+
+  const selectAllVisible = () => {
+    const visibleIds = filtered.map((item) => item.id);
+    setSelectedIds((prev) => Array.from(new Set([...prev, ...visibleIds])));
+  };
+
+  const handleAddSelected = () => {
+    const byId = new Map(allItems.map((item) => [item.id, item]));
+    const selectedProducts = selectedIds
+      .map((id) => byId.get(id))
+      .filter((item): item is FixtureProduct => Boolean(item));
+    if (selectedProducts.length === 0) return;
+    onSelectFixtures(selectedProducts);
+    setSelectedIds([]);
+    setIsMultiSelect(false);
+    onClose();
+  };
+
   return (
     <div
-      className="fixed inset-0 z-50 bg-[#1F1B16]/45 backdrop-blur-xs flex items-center justify-center p-4"
+      className="fixed inset-0 z-50 bg-black/75 flex items-center justify-center p-4"
       role="dialog"
       aria-modal="true"
-      aria-label="Select lighting fixture from catalog"
+      aria-label="Select product from catalog"
     >
-      <div className="bg-[#FBF9F5] rounded-[34px] border border-[#1F1B16]/12 w-full max-w-4xl max-h-[86vh] flex flex-col overflow-hidden shadow-xl">
-        <div className="px-7 py-5 border-b border-[#1F1B16]/10 flex items-center justify-between gap-4 bg-white">
+      <div className="bg-card rounded-2xl border border-hairline-strong w-full max-w-4xl max-h-[86vh] flex flex-col overflow-hidden">
+        <div className="px-6 pt-6 pb-4 flex flex-wrap items-center justify-between gap-4">
           <div>
-            <h2 className="font-display text-2xl font-semibold text-[#1F1B16]">
-              Studio Fixture Catalog
+            <h2 className="font-display text-2xl font-medium text-primary">
+              Product Catalog
             </h2>
-            <p className="text-xs text-[#6E6559] mt-0.5">
-              Choose a saved luminaire or starter template, then upload or customize its photo on your quote.
+            <p className="text-xs text-muted mt-1">
+              {isMultiSelect
+                ? 'Pick multiple products to add to your quote'
+                : 'Pick a product to add to your quote'}
             </p>
           </div>
           <div className="flex items-center gap-2">
-            <button
-              type="button"
+            <Button
+              variant={isMultiSelect ? 'primary' : 'secondary'}
+              size="sm"
+              onClick={toggleMultiMode}
+            >
+              <CheckSquare className="w-4 h-4" strokeWidth={1.5} />
+              <span>{isMultiSelect ? 'Done Selecting' : 'Select Multiple'}</span>
+            </Button>
+            <Button
+              variant="secondary"
+              size="sm"
               onClick={() => {
                 onClose();
                 onCreateCustomFixture();
               }}
-              className="inline-flex items-center gap-1.5 rounded-full bg-[#9A6B2F] hover:bg-[#825823] text-white px-4 py-2 text-xs font-semibold transition-colors whitespace-nowrap"
             >
-              <Plus className="w-3.5 h-3.5" />
-              <span>New Custom Fixture</span>
-            </button>
-            <button
-              type="button"
+              <Plus className="w-4 h-4" strokeWidth={1.5} />
+              <span>Add Product</span>
+            </Button>
+            <Button
+              variant="ghost"
+              size="icon"
               onClick={onClose}
               aria-label="Close catalog picker"
-              className="w-9 h-9 rounded-full bg-[#F3EFE6] hover:bg-[#EFE5D3] flex items-center justify-center text-[#1F1B16] transition-colors"
             >
-              <X className="w-4 h-4" />
-            </button>
+              <X className="w-4 h-4" strokeWidth={1.5} />
+            </Button>
           </div>
         </div>
 
-        <div className="px-7 py-4 border-b border-[#1F1B16]/8 flex flex-wrap items-center gap-3 bg-[#FBF9F5]">
-          <div className="relative flex-1 min-w-[220px]">
-            <Search className="w-4 h-4 text-[#6E6559] absolute left-4 top-1/2 -translate-y-1/2 pointer-events-none" />
+        <div className="px-6 pb-0 space-y-3">
+          <div className="relative">
+            <Search className="w-4 h-4 text-muted absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" strokeWidth={1.5} />
             <input
               type="text"
               value={search}
               onChange={(e) => setSearch(e.target.value)}
-              placeholder="Search by fixture name, SKU, or finish..."
-              className="w-full rounded-full bg-white border border-[#1F1B16]/12 pl-10 pr-4 py-2 text-sm text-[#1F1B16] placeholder:text-[#6E6559]/70 focus:outline-none focus:border-[#9A6B2F]"
+              placeholder="Search name, code, or finish"
+              className="w-full rounded-lg bg-input border border-hairline-strong pl-9 pr-4 py-2 text-sm text-primary placeholder:text-muted focus:outline-none focus:border-accent"
             />
           </div>
 
-          <div className="flex items-center gap-1.5 overflow-x-auto pb-1 sm:pb-0">
+          <div className="flex items-center gap-5 overflow-x-auto border-b border-hairline">
             <button
               type="button"
               onClick={() => setCategory('All')}
-              className={`px-3.5 py-1.5 rounded-full text-xs font-medium whitespace-nowrap transition-colors ${
+              className={`pb-2 text-xs font-medium whitespace-nowrap border-b-2 transition-colors duration-150 ${
                 category === 'All'
-                  ? 'bg-[#1F1B16] text-white'
-                  : 'bg-[#F3EFE6] text-[#6E6559] hover:text-[#1F1B16]'
+                  ? 'border-accent text-primary'
+                  : 'border-transparent text-secondary hover:text-primary'
               }`}
             >
               All
             </button>
-            {FIXTURE_CATEGORIES.map((cat) => (
+            {categories.map((cat) => (
               <button
                 key={cat}
                 type="button"
                 onClick={() => setCategory(cat)}
-                className={`px-3.5 py-1.5 rounded-full text-xs font-medium whitespace-nowrap transition-colors ${
+                className={`pb-2 text-xs font-medium whitespace-nowrap border-b-2 transition-colors duration-150 ${
                   category === cat
-                    ? 'bg-[#1F1B16] text-white'
-                    : 'bg-[#F3EFE6] text-[#6E6559] hover:text-[#1F1B16]'
+                    ? 'border-accent text-primary'
+                    : 'border-transparent text-secondary hover:text-primary'
                 }`}
               >
                 {cat}
@@ -123,52 +176,115 @@ export const CatalogPickerModal: React.FC<CatalogPickerModalProps> = ({
           </div>
         </div>
 
-        <div className="p-6 overflow-y-auto grid grid-cols-1 sm:grid-cols-2 gap-4">
-          {filtered.map((item) => (
-            <button
-              key={item.id}
-              type="button"
-              onClick={() => {
-                onSelectFixture(item);
-                onClose();
-              }}
-              className="text-left bg-white hover:bg-[#F3EFE6]/60 rounded-[24px] p-4 border border-[#1F1B16]/10 hover:border-[#9A6B2F]/40 transition-all flex items-center gap-4 group"
-            >
-              <FixtureThumb
-                imageDataUrl={item.imageDataUrl}
-                name={item.name}
-                category={item.category}
-                sizeClass="w-20 h-20"
-                roundedClass="rounded-[18px]"
-              />
-              <div className="min-w-0 flex-1">
-                <p className="text-[11px] text-[#6E6559] truncate">
-                  {item.category}
-                  {item.sku ? ` · ${item.sku}` : ''}
-                  {item.isTemplate ? ' · Starter Spec' : ' · Saved'}
-                </p>
-                <p className="text-sm font-semibold text-[#1F1B16] truncate mt-0.5 group-hover:text-[#9A6B2F] transition-colors">
-                  {item.name}
-                </p>
-                <p className="text-xs text-[#6E6559] truncate mt-0.5">
-                  {[item.finish, item.wattage, item.kelvin].filter(Boolean).join(' · ')}
-                </p>
-                <p className="font-mono-tabular text-sm font-semibold text-[#1F1B16] mt-2">
-                  {formatInr(item.unitPriceInr)}
-                </p>
-              </div>
-            </button>
-          ))}
+        <div className="p-6 overflow-y-auto grid grid-cols-1 sm:grid-cols-2 gap-4 flex-1">
+          {filtered.map((item) => {
+            const isSelected = selectedIds.includes(item.id);
+            return (
+              <button
+                key={item.id}
+                type="button"
+                aria-pressed={isMultiSelect ? isSelected : undefined}
+                onClick={() => {
+                  if (isMultiSelect) {
+                    toggleItem(item.id);
+                  } else {
+                    onSelectFixture(item);
+                    onClose();
+                  }
+                }}
+                className={`text-left rounded-xl p-4 border transition-colors duration-150 flex items-center gap-4 group ${
+                  isMultiSelect && isSelected
+                    ? 'bg-raised border-accent'
+                    : 'bg-raised/70 hover:bg-raised border-hairline hover:border-accent/50'
+                }`}
+              >
+                {isMultiSelect && (
+                  <span
+                    aria-hidden="true"
+                    className={`w-5 h-5 rounded-md border flex items-center justify-center shrink-0 transition-colors duration-150 ${
+                      isSelected
+                        ? 'bg-accent border-accent text-accent-fg'
+                        : 'bg-input border-hairline-strong'
+                    }`}
+                  >
+                    {isSelected && <Check className="w-3.5 h-3.5" strokeWidth={2} />}
+                  </span>
+                )}
+                <FixtureThumb
+                  imageDataUrl={item.imageDataUrl}
+                  name={item.name}
+                  category={item.category}
+                  sizeClass="w-20 h-20"
+                  roundedClass="rounded-lg"
+                />
+                <div className="min-w-0 flex-1">
+                  <p className="font-mono-tabular text-xs text-muted truncate">
+                    {item.category}
+                    {item.sku ? ` · ${item.sku}` : ''}
+                    {item.isTemplate ? ' · Sample' : ' · Saved'}
+                  </p>
+                  <p className="text-sm font-medium text-primary truncate mt-1">
+                    {item.name}
+                  </p>
+                  <p className="text-xs text-secondary truncate mt-1">
+                    {[item.finish, item.wattage, item.kelvin].filter(Boolean).join(' · ')}
+                  </p>
+                  <p className="font-mono-tabular text-sm font-medium text-primary mt-2">
+                    {formatInr(item.unitPriceInr)}
+                  </p>
+                </div>
+              </button>
+            );
+          })}
 
           {filtered.length === 0 && (
-            <div className="col-span-full py-12 text-center bg-white rounded-[24px] border border-[#1F1B16]/8">
-              <p className="text-sm font-medium text-[#1F1B16]">No matching fixtures found</p>
-              <p className="text-xs text-[#6E6559] mt-1">
-                Try clearing your filter or create a new custom fixture with your own photo.
+            <div className="col-span-full py-12 text-center">
+              <p className="text-sm font-medium text-primary">No matching products</p>
+              <p className="text-xs text-muted mt-1">
+                Clear the search or add a new product
               </p>
             </div>
           )}
         </div>
+
+        {isMultiSelect && (
+          <div className="px-6 py-4 border-t border-hairline bg-card flex flex-wrap items-center justify-between gap-3">
+            <div className="flex items-center gap-3">
+              <span className="font-mono-tabular text-xs font-medium text-primary">
+                {selectedIds.length} selected
+              </span>
+              {filtered.length > 0 && (
+                <button
+                  type="button"
+                  onClick={selectAllVisible}
+                  className="text-xs font-medium text-secondary hover:text-primary"
+                >
+                  Select visible ({filtered.length})
+                </button>
+              )}
+              {selectedIds.length > 0 && (
+                <button
+                  type="button"
+                  onClick={() => setSelectedIds([])}
+                  className="text-xs font-medium text-muted hover:text-primary"
+                >
+                  Clear
+                </button>
+              )}
+            </div>
+            <Button
+              variant="primary"
+              size="md"
+              disabled={selectedIds.length === 0}
+              onClick={handleAddSelected}
+            >
+              <Plus className="w-4 h-4" strokeWidth={1.5} />
+              <span>
+                Add Selected ({selectedIds.length})
+              </span>
+            </Button>
+          </div>
+        )}
       </div>
     </div>
   );

@@ -1,6 +1,6 @@
 {
   "name": "Lumina Atelier",
-  "description": "Architectural lighting studio quotation builder with product image uploads, automated INR and GST pricing, curved proposal layout, and client PDF export.",
+  "description": "Architectural lighting studio quotation builder with product image uploads, INR and GST calculations, and A4 client PDF export.",
   "requestFramePermissions": [],
   "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
 }

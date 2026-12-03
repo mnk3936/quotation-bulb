@@ -163,10 +163,26 @@ export function amountInIndianWords(amount: number): string {
   return `${rupeeText} Only`;
 }
 
-export function generateQuoteNumber(): string {
+export function generateNextQuoteNumber(existingQuoteNumbers: string[] = []): string {
   const year = new Date().getFullYear();
-  const suffix = String(Math.floor(100 + Math.random() * 900));
-  return `LA-${year}-${suffix}`;
+  const pattern = new RegExp(`^([A-Za-z0-9]+)-${year}-(\\d+)$`);
+
+  let maxSeq = 0;
+  let prefix = 'LA';
+
+  for (const num of existingQuoteNumbers) {
+    const match = num.trim().match(pattern);
+    if (match) {
+      const seq = Number.parseInt(match[2], 10);
+      if (Number.isFinite(seq) && seq >= maxSeq) {
+        maxSeq = seq;
+        prefix = match[1];
+      }
+    }
+  }
+
+  const nextSeq = maxSeq + 1;
+  return `${prefix}-${year}-${String(nextSeq).padStart(3, '0')}`;
 }
 
 export function getDefaultDates(): { issueDate: string; validUntil: string } {
