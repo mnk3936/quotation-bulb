@@ -1,0 +1,361 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Global default-deny safety net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // Reusable primitives
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null && request.auth.token.email_verified == true;
+    }
+
+    function isOwner(userId) {
+      return isSignedIn() && request.auth.uid == userId;
+    }
+
+    function isNumberInRange(val, minVal, maxVal) {
+      return (val is int || val is float) && val >= minVal && val <= maxVal;
+    }
+
+    // StudioProfile validation blueprint
+    function isValidStudioProfile(data, userId) {
+      return data.keys().hasAll([
+        'uid',
+        'studioName',
+        'tagline',
+        'gstin',
+        'address',
+        'phone',
+        'email',
+        'logoDataUrl',
+        'defaultGstPercent',
+        'defaultGstMode',
+        'defaultTerms',
+        'bankDetails',
+        'createdAt',
+        'updatedAt'
+      ]) &&
+      data.keys().hasOnly([
+        'uid',
+        'studioName',
+        'tagline',
+        'gstin',
+        'address',
+        'phone',
+        'email',
+        'logoDataUrl',
+        'defaultGstPercent',
+        'defaultGstMode',
+        'defaultTerms',
+        'bankDetails',
+        'createdAt',
+        'updatedAt'
+      ]) &&
+      isValidId(data.uid) &&
+      data.uid == userId &&
+      data.uid == request.auth.uid &&
+      data.studioName is string && data.studioName.size() >= 1 && data.studioName.size() <= 120 &&
+      data.tagline is string && data.tagline.size() <= 160 &&
+      data.gstin is string && data.gstin.size() <= 24 &&
+      data.address is string && data.address.size() <= 300 &&
+      data.phone is string && data.phone.size() <= 40 &&
+      data.email is string && data.email.size() <= 120 &&
+      data.logoDataUrl is string && data.logoDataUrl.size() <= 120000 &&
+      isNumberInRange(data.defaultGstPercent, 0, 28) &&
+      data.defaultGstMode in ['CGST_SGST', 'IGST', 'NONE'] &&
+      data.defaultTerms is string && data.defaultTerms.size() <= 1500 &&
+      data.bankDetails is string && data.bankDetails.size() <= 600 &&
+      data.createdAt is timestamp &&
+      data.updatedAt is timestamp;
+    }
+
+    // FixtureProduct validation blueprint
+    function isValidFixtureProduct(data, userId) {
+      return data.keys().hasAll([
+        'uid',
+        'name',
+        'sku',
+        'category',
+        'finish',
+        'dimensions',
+        'wattage',
+        'kelvin',
+        'unitPriceInr',
+        'imageDataUrl',
+        'notes',
+        'createdAt',
+        'updatedAt'
+      ]) &&
+      data.keys().hasOnly([
+        'uid',
+        'name',
+        'sku',
+        'category',
+        'finish',
+        'dimensions',
+        'wattage',
+        'kelvin',
+        'unitPriceInr',
+        'imageDataUrl',
+        'notes',
+        'createdAt',
+        'updatedAt'
+      ]) &&
+      isValidId(data.uid) &&
+      data.uid == userId &&
+      data.uid == request.auth.uid &&
+      data.name is string && data.name.size() >= 1 && data.name.size() <= 120 &&
+      data.sku is string && data.sku.size() <= 60 &&
+      data.category in ['Pendant', 'Chandelier', 'Wall Sconce', 'Track & Spot', 'Floor & Table', 'Architectural'] &&
+      data.finish is string && data.finish.size() <= 80 &&
+      data.dimensions is string && data.dimensions.size() <= 80 &&
+      data.wattage is string && data.wattage.size() <= 40 &&
+      data.kelvin is string && data.kelvin.size() <= 40 &&
+      isNumberInRange(data.unitPriceInr, 0, 100000000) &&
+      data.imageDataUrl is string && data.imageDataUrl.size() <= 120000 &&
+      data.notes is string && data.notes.size() <= 400 &&
+      data.createdAt is timestamp &&
+      data.updatedAt is timestamp;
+    }
+
+    // Quotation validation blueprint
+    function isValidPricingConfig(cfg) {
+      return cfg is map &&
+        cfg.keys().hasAll(['globalDiscountPercent', 'installationFeeInr', 'gstMode', 'gstPercent']) &&
+        cfg.keys().hasOnly(['globalDiscountPercent', 'installationFeeInr', 'gstMode', 'gstPercent']) &&
+        isNumberInRange(cfg.globalDiscountPercent, 0, 100) &&
+        isNumberInRange(cfg.installationFeeInr, 0, 100000000) &&
+        cfg.gstMode in ['CGST_SGST', 'IGST', 'NONE'] &&
+        isNumberInRange(cfg.gstPercent, 0, 28);
+    }
+
+    function isValidComputedTotals(totals) {
+      return totals is map &&
+        totals.keys().hasAll(['subtotal', 'itemDiscountTotal', 'globalDiscountAmount', 'installationFeeInr', 'taxableValue', 'cgst', 'sgst', 'igst', 'grandTotal']) &&
+        totals.keys().hasOnly(['subtotal', 'itemDiscountTotal', 'globalDiscountAmount', 'installationFeeInr', 'taxableValue', 'cgst', 'sgst', 'igst', 'grandTotal']) &&
+        isNumberInRange(totals.subtotal, 0, 1000000000) &&
+        isNumberInRange(totals.itemDiscountTotal, 0, 1000000000) &&
+        isNumberInRange(totals.globalDiscountAmount, 0, 1000000000) &&
+        isNumberInRange(totals.installationFeeInr, 0, 1000000000) &&
+        isNumberInRange(totals.taxableValue, 0, 1000000000) &&
+        isNumberInRange(totals.cgst, 0, 1000000000) &&
+        isNumberInRange(totals.sgst, 0, 1000000000) &&
+        isNumberInRange(totals.igst, 0, 1000000000) &&
+        isNumberInRange(totals.grandTotal, 0, 1000000000);
+    }
+
+    function isValidQuoteItemList(items) {
+      return items is list &&
+        items.size() <= 25 &&
+        (
+          items.size() == 0 ||
+          (
+            items[0] is map &&
+            items[0].keys().hasAll(['id', 'name', 'sku', 'category', 'specs', 'imageDataUrl', 'quantity', 'unitPriceInr', 'discountPercent']) &&
+            items[0].name is string && items[0].name.size() >= 1 && items[0].name.size() <= 120 &&
+            items[0].imageDataUrl is string && items[0].imageDataUrl.size() <= 120000 &&
+            isNumberInRange(items[0].quantity, 1, 10000) &&
+            isNumberInRange(items[0].unitPriceInr, 0, 100000000)
+          )
+        );
+    }
+
+    function isValidQuotation(data, userId) {
+      return data.keys().hasAll([
+        'uid',
+        'quoteNumber',
+        'status',
+        'issueDate',
+        'validUntil',
+        'clientName',
+        'clientCompany',
+        'clientPhone',
+        'clientEmail',
+        'siteAddress',
+        'items',
+        'pricingConfig',
+        'computedTotals',
+        'notes',
+        'createdAt',
+        'updatedAt'
+      ]) &&
+      data.keys().hasOnly([
+        'uid',
+        'quoteNumber',
+        'status',
+        'issueDate',
+        'validUntil',
+        'clientName',
+        'clientCompany',
+        'clientPhone',
+        'clientEmail',
+        'siteAddress',
+        'items',
+        'pricingConfig',
+        'computedTotals',
+        'notes',
+        'createdAt',
+        'updatedAt'
+      ]) &&
+      isValidId(data.uid) &&
+      data.uid == userId &&
+      data.uid == request.auth.uid &&
+      data.quoteNumber is string && data.quoteNumber.size() >= 1 && data.quoteNumber.size() <= 48 &&
+      data.status in ['Draft', 'Sent', 'Approved'] &&
+      data.issueDate is string && data.issueDate.size() <= 20 &&
+      data.validUntil is string && data.validUntil.size() <= 20 &&
+      data.clientName is string && data.clientName.size() <= 120 &&
+      data.clientCompany is string && data.clientCompany.size() <= 120 &&
+      data.clientPhone is string && data.clientPhone.size() <= 40 &&
+      data.clientEmail is string && data.clientEmail.size() <= 120 &&
+      data.siteAddress is string && data.siteAddress.size() <= 300 &&
+      isValidQuoteItemList(data.items) &&
+      isValidPricingConfig(data.pricingConfig) &&
+      isValidComputedTotals(data.computedTotals) &&
+      data.notes is string && data.notes.size() <= 1500 &&
+      data.createdAt is timestamp &&
+      data.updatedAt is timestamp;
+    }
+
+    match /users/{userId} {
+      allow get: if isValidId(userId) && isOwner(userId);
+      allow create: if isValidId(userId) &&
+        isOwner(userId) &&
+        isValidStudioProfile(incoming(), userId) &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time;
+      allow update: if isValidId(userId) &&
+        isOwner(userId) &&
+        isValidStudioProfile(incoming(), userId) &&
+        incoming().uid == existing().uid &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time &&
+        incoming().diff(existing()).affectedKeys().hasOnly([
+          'studioName',
+          'tagline',
+          'gstin',
+          'address',
+          'phone',
+          'email',
+          'logoDataUrl',
+          'defaultGstPercent',
+          'defaultGstMode',
+          'defaultTerms',
+          'bankDetails',
+          'updatedAt'
+        ]);
+      allow delete: if isValidId(userId) && isOwner(userId);
+
+      match /products/{productId} {
+        allow get: if isValidId(userId) &&
+          isValidId(productId) &&
+          isOwner(userId) &&
+          exists(/databases/$(database)/documents/users/$(userId));
+        allow list: if isValidId(userId) &&
+          isOwner(userId) &&
+          existing().uid == request.auth.uid;
+        allow create: if isValidId(userId) &&
+          isValidId(productId) &&
+          isOwner(userId) &&
+          isValidFixtureProduct(incoming(), userId) &&
+          incoming().createdAt == request.time &&
+          incoming().updatedAt == request.time &&
+          exists(/databases/$(database)/documents/users/$(userId));
+        allow update: if isValidId(userId) &&
+          isValidId(productId) &&
+          isOwner(userId) &&
+          isValidFixtureProduct(incoming(), userId) &&
+          incoming().uid == existing().uid &&
+          incoming().createdAt == existing().createdAt &&
+          incoming().updatedAt == request.time &&
+          incoming().diff(existing()).affectedKeys().hasOnly([
+            'name',
+            'sku',
+            'category',
+            'finish',
+            'dimensions',
+            'wattage',
+            'kelvin',
+            'unitPriceInr',
+            'imageDataUrl',
+            'notes',
+            'updatedAt'
+          ]) &&
+          exists(/databases/$(database)/documents/users/$(userId));
+        allow delete: if isValidId(userId) &&
+          isValidId(productId) &&
+          isOwner(userId);
+      }
+
+      match /quotes/{quoteId} {
+        allow get: if isValidId(userId) &&
+          isValidId(quoteId) &&
+          isOwner(userId) &&
+          exists(/databases/$(database)/documents/users/$(userId));
+        allow list: if isValidId(userId) &&
+          isOwner(userId) &&
+          existing().uid == request.auth.uid;
+        allow create: if isValidId(userId) &&
+          isValidId(quoteId) &&
+          isOwner(userId) &&
+          isValidQuotation(incoming(), userId) &&
+          incoming().createdAt == request.time &&
+          incoming().updatedAt == request.time &&
+          exists(/databases/$(database)/documents/users/$(userId));
+        allow update: if isValidId(userId) &&
+          isValidId(quoteId) &&
+          isOwner(userId) &&
+          isValidQuotation(incoming(), userId) &&
+          incoming().uid == existing().uid &&
+          incoming().createdAt == existing().createdAt &&
+          incoming().updatedAt == request.time &&
+          exists(/databases/$(database)/documents/users/$(userId)) &&
+          (
+            // Action 1: Edit open Draft or Sent quotation
+            (
+              existing().status != 'Approved' &&
+              incoming().diff(existing()).affectedKeys().hasOnly([
+                'quoteNumber',
+                'status',
+                'issueDate',
+                'validUntil',
+                'clientName',
+                'clientCompany',
+                'clientPhone',
+                'clientEmail',
+                'siteAddress',
+                'items',
+                'pricingConfig',
+                'computedTotals',
+                'notes',
+                'updatedAt'
+              ])
+            ) ||
+            // Action 2: Explicitly reopen an Approved quotation back to Draft
+            (
+              existing().status == 'Approved' &&
+              incoming().status == 'Draft' &&
+              incoming().diff(existing()).affectedKeys().hasOnly(['status', 'updatedAt'])
+            )
+          );
+        allow delete: if isValidId(userId) &&
+          isValidId(quoteId) &&
+          isOwner(userId);
+      }
+    }
+  }
+}

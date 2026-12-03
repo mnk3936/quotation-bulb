@@ -1,0 +1,317 @@
+{
+  "entities": {
+    "StudioProfile": {
+      "title": "StudioProfile",
+      "description": "Lighting studio business profile, branding logo, GSTIN, and default proposal terms for an authenticated user.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "description": "Owner Firebase Auth UID.",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "studioName": {
+          "type": "string",
+          "description": "Display name of the lighting studio.",
+          "minLength": 1,
+          "maxLength": 120
+        },
+        "tagline": {
+          "type": "string",
+          "description": "Short studio subtitle shown on client proposals.",
+          "maxLength": 160
+        },
+        "gstin": {
+          "type": "string",
+          "description": "Studio GST Identification Number.",
+          "maxLength": 24
+        },
+        "address": {
+          "type": "string",
+          "description": "Studio showroom or office street address.",
+          "maxLength": 300
+        },
+        "phone": {
+          "type": "string",
+          "description": "Studio contact phone number.",
+          "maxLength": 40
+        },
+        "email": {
+          "type": "string",
+          "description": "Studio contact email address.",
+          "maxLength": 120
+        },
+        "logoDataUrl": {
+          "type": "string",
+          "description": "Compressed base64 data URL of the studio mark or logo.",
+          "maxLength": 120000
+        },
+        "defaultGstPercent": {
+          "type": "number",
+          "description": "Default GST percentage for new quotes (0 to 28)."
+        },
+        "defaultGstMode": {
+          "type": "string",
+          "enum": ["CGST_SGST", "IGST", "NONE"],
+          "description": "Default GST tax breakdown mode."
+        },
+        "defaultTerms": {
+          "type": "string",
+          "description": "Default payment, warranty, and lead-time terms.",
+          "maxLength": 1500
+        },
+        "bankDetails": {
+          "type": "string",
+          "description": "Bank account and UPI transfer instructions.",
+          "maxLength": 600
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server creation timestamp."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server update timestamp."
+        }
+      },
+      "required": [
+        "uid",
+        "studioName",
+        "tagline",
+        "gstin",
+        "address",
+        "phone",
+        "email",
+        "logoDataUrl",
+        "defaultGstPercent",
+        "defaultGstMode",
+        "defaultTerms",
+        "bankDetails",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "FixtureProduct": {
+      "title": "FixtureProduct",
+      "description": "User-uploaded lighting fixture stored in the studio's reusable cloud catalog.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "description": "Owner Firebase Auth UID.",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "name": {
+          "type": "string",
+          "description": "Fixture title.",
+          "minLength": 1,
+          "maxLength": 120
+        },
+        "sku": {
+          "type": "string",
+          "description": "Product SKU or model reference code.",
+          "maxLength": 60
+        },
+        "category": {
+          "type": "string",
+          "enum": [
+            "Pendant",
+            "Chandelier",
+            "Wall Sconce",
+            "Track & Spot",
+            "Floor & Table",
+            "Architectural"
+          ],
+          "description": "Lighting fixture category."
+        },
+        "finish": {
+          "type": "string",
+          "description": "Material or surface finish (e.g., Brushed Brass).",
+          "maxLength": 80
+        },
+        "dimensions": {
+          "type": "string",
+          "description": "Physical dimensions (e.g., Dia 420mm x H 300mm).",
+          "maxLength": 80
+        },
+        "wattage": {
+          "type": "string",
+          "description": "Power consumption or lamp base specification.",
+          "maxLength": 40
+        },
+        "kelvin": {
+          "type": "string",
+          "description": "Color temperature and CRI specification.",
+          "maxLength": 40
+        },
+        "unitPriceInr": {
+          "type": "number",
+          "description": "Standard unit selling price in INR."
+        },
+        "imageDataUrl": {
+          "type": "string",
+          "description": "Compressed data URL of the uploaded product photograph.",
+          "maxLength": 120000
+        },
+        "notes": {
+          "type": "string",
+          "description": "Optional installation or driver specification notes.",
+          "maxLength": 400
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server creation timestamp."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server update timestamp."
+        }
+      },
+      "required": [
+        "uid",
+        "name",
+        "sku",
+        "category",
+        "finish",
+        "dimensions",
+        "wattage",
+        "kelvin",
+        "unitPriceInr",
+        "imageDataUrl",
+        "notes",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "Quotation": {
+      "title": "Quotation",
+      "description": "Client lighting quotation with itemized fixtures, uploaded product imagery, INR pricing config, and computed totals.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "description": "Owner Firebase Auth UID.",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "quoteNumber": {
+          "type": "string",
+          "description": "Human-readable studio quote identifier (e.g., LA-2026-001).",
+          "minLength": 1,
+          "maxLength": 48
+        },
+        "status": {
+          "type": "string",
+          "enum": ["Draft", "Sent", "Approved"],
+          "description": "Workflow state of the quotation."
+        },
+        "issueDate": {
+          "type": "string",
+          "description": "ISO calendar date of quotation issue (YYYY-MM-DD).",
+          "maxLength": 20
+        },
+        "validUntil": {
+          "type": "string",
+          "description": "ISO calendar validity end date (YYYY-MM-DD).",
+          "maxLength": 20
+        },
+        "clientName": {
+          "type": "string",
+          "description": "Primary client or architect contact name.",
+          "maxLength": 120
+        },
+        "clientCompany": {
+          "type": "string",
+          "description": "Client firm or residence project title.",
+          "maxLength": 120
+        },
+        "clientPhone": {
+          "type": "string",
+          "description": "Client phone number.",
+          "maxLength": 40
+        },
+        "clientEmail": {
+          "type": "string",
+          "description": "Client email address.",
+          "maxLength": 120
+        },
+        "siteAddress": {
+          "type": "string",
+          "description": "Project delivery and installation address.",
+          "maxLength": 300
+        },
+        "items": {
+          "type": "array",
+          "description": "Ordered list of quoted lighting line items (max 25 items per document)."
+        },
+        "pricingConfig": {
+          "type": "object",
+          "description": "Global discount, installation fee, and GST configuration."
+        },
+        "computedTotals": {
+          "type": "object",
+          "description": "Calculated subtotal, discount, taxable value, CGST/SGST/IGST, and grand total in INR."
+        },
+        "notes": {
+          "type": "string",
+          "description": "Proposal terms, delivery timeline, or client-specific remarks.",
+          "maxLength": 1500
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server creation timestamp."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server update timestamp."
+        }
+      },
+      "required": [
+        "uid",
+        "quoteNumber",
+        "status",
+        "issueDate",
+        "validUntil",
+        "clientName",
+        "clientCompany",
+        "clientPhone",
+        "clientEmail",
+        "siteAddress",
+        "items",
+        "pricingConfig",
+        "computedTotals",
+        "notes",
+        "createdAt",
+        "updatedAt"
+      ]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": {
+        "$ref": "#/entities/StudioProfile"
+      },
+      "description": "Owner-isolated studio profile and default quotation settings."
+    },
+    "/users/{userId}/products/{productId}": {
+      "schema": {
+        "$ref": "#/entities/FixtureProduct"
+      },
+      "description": "Owner-isolated reusable lighting fixture catalog with compressed product images."
+    },
+    "/users/{userId}/quotes/{quoteId}": {
+      "schema": {
+        "$ref": "#/entities/Quotation"
+      },
+      "description": "Owner-isolated client quotations and itemized pricing records."
+    }
+  }
+}
